@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Foot Lab · Top 5 européen</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:#eef1ec;--surface:#fff;--ink:#14231b;--mute:#5b6b61;--line:#d5dcd3;--a:#1f9d63;--b:#e08a1e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1712;--surface:#16231b;--ink:#e6efe8;--mute:#93a69a;--line:#27382d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 Barlow,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:20px 16px 48px}
+h1,h2{font-family:"Barlow Condensed","Arial Narrow",sans-serif;margin:0}
+h1{font-size:clamp(1.8rem,5vw,2.6rem)}
+h2{font-size:1.3rem;margin-bottom:10px}
+.sub{color:var(--mute);margin:2px 0 0}
+.demo{background:var(--b);color:#1b1305;border-radius:6px;padding:8px 12px;margin:12px 0;font-weight:500}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px;margin-top:16px}
+.filters{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:end}
+label{display:flex;flex-direction:column;gap:4px;font-size:.85rem;color:var(--mute)}
+select,input[type=search]{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 10px;min-width:150px}
+label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:.95rem}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.pa select{border-left:5px solid var(--a)}.pb select{border-left:5px solid var(--b)}
+.grid{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;align-items:start}
+@media(max-width:800px){.grid,.two{grid-template-columns:1fr}}
+.chart{position:relative;height:380px}
+table{width:100%;border-collapse:collapse;font-size:.92rem}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+td.w{font-weight:700}
+.scroll{overflow-x:auto}
+.hint{color:var(--mute);font-size:.88rem;margin:8px 0 0}
+footer{margin-top:24px;color:var(--mute);font-size:.88rem}
+</style>
+</head>
+<body>
+<main>
+  <h1>Foot Lab · Top 5 européen</h1>
+  <p class="sub" id="meta"></p>
+  <div class="demo" id="demo" hidden>Données de démonstration (joueurs fictifs). Les vraies stats arrivent après le premier lancement de la mise à jour automatique.</div>
+
+  <section class="panel">
+    <div class="filters">
+      <label>Championnat<select id="lg"></select></label>
+      <label>Minutes minimum<select id="min"><option value="0">0</option><option value="300">300</option><option value="600" selected>600</option><option value="900">900</option><option value="1200">1200</option></select></label>
+      <label>Chercher un joueur ou une équipe<input id="q" type="search" placeholder="ex : Salah, Lyon…"></label>
+      <label class="chk"><input id="same" type="checkbox" checked> Comparer chacun à son poste</label>
+    </div>
+    <div class="two">
+      <label class="pa">Joueur A<select id="pa"></select></label>
+      <label class="pb">Joueur B<select id="pb"></select></label>
+    </div>
+  </section>
+
+  <div class="grid">
+    <section class="panel"><h2>Radar (percentiles)</h2><div class="chart"><canvas id="radar" aria-label="Radar de comparaison"></canvas></div>
+      <p class="hint">Chaque axe : percentile (0–100) parmi les joueurs filtrés, sur des stats ramenées à 90 minutes.</p></section>
+    <section class="panel"><h2>Stats pour 90 minutes</h2><div class="scroll"><table id="cmp"></table></div></section>
+  </div>
+
+  <section class="panel"><h2>Tous les joueurs : xG vs xA</h2><div class="chart"><canvas id="scatter" aria-label="Nuage de points xG hors penalty et xA par 90 minutes"></canvas></div></section>
+
+  <section class="panel"><h2>Classement</h2>
+    <div class="filters">
+      <label>Trier par<select id="rk"></select></label>
+      <label>Poste<select id="gp"><option value="all">Tous</option><option>Attaquant</option><option>Milieu</option><option>Défenseur</option></select></label>
+    </div>
+    <div class="scroll" style="margin-top:10px"><table id="rank"></table></div>
+  </section>
+
+  <footer>Source : Understat (xG et stats offensives, hors gardiens). Pas de stats défensives. Projet perso, mis à jour automatiquement.</footer>
+</main>
+
+<script src="data/players.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+const D=window.FOOT_DATA||{players:[],season:"",updated:null};
+const $=id=>document.getElementById(id);
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const M=[["npg","Buts hors pen."],["npxg","xG hors pen."],["sh","Tirs"],["a","Passes déc."],["xa","xA"],["kp","Passes clés"],["xgc","xG Chain"],["xgb","xG Buildup"]];
+const GR=t=>({GK:"Gardien",D:"Défenseur",M:"Milieu",F:"Attaquant"}[t]||"Autre");
+const P=D.players.map(p=>({...p,grp:GR((p.pos||"").split(" ").filter(t=>t!=="S")[0])}));
+const byId=new Map(P.map(p=>[String(p.id),p]));
+const per90=(p,k)=>p.min?p[k]/p.min*90:0;
+const f2=v=>v.toFixed(2);
+const st=()=>({lg:$("lg").value,min:+$("min").value,same:$("same").checked,q:$("q").value.trim().toLowerCase()});
+const base=()=>{const s=st();return P.filter(p=>p.min>=s.min&&(s.lg==="all"||p.l===s.lg))};
+function pct(arr,v){let lt=0,eq=0;for(const x of arr){if(x<v)lt++;else if(x===v)eq++}return arr.length?(lt+eq/2)/arr.length*100:0}
+function pctVals(p){let pool=base();if(st().same)pool=pool.filter(q=>q.grp===p.grp);return M.map(([k])=>pct(pool.map(q=>per90(q,k)),per90(p,k)))}
+
+let radar,scatter,first=true;
+function fillSelects(){
+  const s=st();
+  const list=base().filter(p=>!s.q||p.n.toLowerCase().includes(s.q)||p.t.toLowerCase().includes(s.q)).sort((a,b)=>b.min-a.min).slice(0,400);
+  for(const id of ["pa","pb"]){
+    const el=$(id),old=el.value;
+    el.innerHTML=list.map(p=>`<option value="${p.id}">${esc(p.n)} · ${esc(p.t)}</option>`).join("");
+    if(list.some(p=>String(p.id)===old))el.value=old;
+  }
+  if(first&&list.length>1){const top=[...list].sort((a,b)=>b.npxg-a.npxg);$("pa").value=top[0].id;$("pb").value=top[1].id;first=false}
+  else if($("pa").value===$("pb").value&&list.length>1)$("pb").selectedIndex=1;
+}
+function drawRadar(A,B){
+  const mute=css("--mute"),line=css("--line");
+  const ds=[[A,"#1f9d63"],[B,"#e08a1e"]].map(([p,c])=>({label:p.n,data:pctVals(p),borderColor:c,backgroundColor:c+"55",borderWidth:2.5,pointRadius:3}));
+  if(radar)radar.destroy();
+  radar=new Chart($("radar"),{type:"radar",data:{labels:M.map(m=>m[1]),datasets:ds},options:{responsive:true,maintainAspectRatio:false,
+    scales:{r:{min:0,max:100,ticks:{stepSize:25,color:mute,backdropColor:"transparent"},grid:{color:line},angleLines:{color:line},pointLabels:{color:css("--ink"),font:{size:12}}}},
+    plugins:{legend:{labels:{color:mute}}}}});
+}
+function drawTable(A,B){
+  const head=`<tr><th></th><th style="color:var(--a)">${esc(A.n)}</th><th style="color:var(--b)">${esc(B.n)}</th></tr>`;
+  const info=[["Équipe",A.t,B.t],["Championnat",A.l,B.l],["Poste",A.grp,B.grp],["Matchs",A.g,B.g],["Minutes",A.min,B.min]].map(r=>`<tr><td>${r[0]}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join("");
+  const rows=M.map(([k,l])=>{const x=per90(A,k),y=per90(B,k);return`<tr><td>${l} /90</td><td class="${x>y?"w":""}">${f2(x)}</td><td class="${y>x?"w":""}">${f2(y)}</td></tr>`}).join("");
+  $("cmp").innerHTML=head+info+rows;
+}
+function drawScatter(A,B){
+  const mute=css("--mute"),line=css("--line");
+  const pt=p=>({x:per90(p,"npxg"),y:per90(p,"xa"),n:p.n+" ("+p.t+")"});
+  if(scatter)scatter.destroy();
+  scatter=new Chart($("scatter"),{type:"scatter",data:{datasets:[
+    {label:"Joueurs",data:base().map(pt),backgroundColor:"rgba(120,140,130,.45)",pointRadius:3},
+    {label:A.n,data:[pt(A)],backgroundColor:"#1f9d63",pointRadius:9},
+    {label:B.n,data:[pt(B)],backgroundColor:"#e08a1e",pointRadius:9}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.raw.n} · xG ${f2(c.raw.x)} · xA ${f2(c.raw.y)}`}}},
+      scales:{x:{title:{display:true,text:"xG hors pen. /90",color:mute},ticks:{color:mute},grid:{color:line}},y:{title:{display:true,text:"xA /90",color:mute},ticks:{color:mute},grid:{color:line}}}}});
+}
+function drawRank(){
+  const k=$("rk").value,g=$("gp").value;
+  const list=base().filter(p=>g==="all"||p.grp===g).sort((a,b)=>per90(b,k)-per90(a,k)).slice(0,20);
+  const lab=M.find(m=>m[0]===k)[1];
+  $("rank").innerHTML=`<tr><th>#</th><th>Joueur</th><th>Équipe</th><th>Minutes</th><th>${lab} /90</th><th>Total</th></tr>`+
+    list.map((p,i)=>`<tr><td>${i+1}</td><td>${esc(p.n)}</td><td>${esc(p.t)}</td><td>${p.min}</td><td class="w">${f2(per90(p,k))}</td><td>${Number.isInteger(p[k])?p[k]:f2(p[k])}</td></tr>`).join("");
+}
+function draw(){
+  const A=byId.get($("pa").value),B=byId.get($("pb").value);
+  drawRank();
+  if(!A||!B){$("cmp").innerHTML="<tr><td>Aucun joueur avec ces filtres.</td></tr>";return}
+  drawRadar(A,B);drawTable(A,B);drawScatter(A,B);
+}
+function init(){
+  const seasonTxt=D.season!==""?`Saison ${D.season}/${String(+D.season+1).slice(2)}`:"";
+  const upd=D.updated?` · mis à jour le ${new Date(D.updated).toLocaleDateString("fr-FR")}`:"";
+  $("meta").textContent=seasonTxt+upd;
+  $("demo").hidden=!D.demo;
+  const lgs=[...new Set(P.map(p=>p.l))];
+  $("lg").innerHTML='<option value="all">Les 5 championnats</option>'+lgs.map(l=>`<option>${esc(l)}</option>`).join("");
+  $("rk").innerHTML=M.map(([k,l])=>`<option value="${k}"${k==="npxg"?" selected":""}>${l} /90</option>`).join("");
+  for(const id of ["lg","min","same"])$(id).addEventListener("change",()=>{fillSelects();draw()});
+  $("q").addEventListener("input",()=>{fillSelects();draw()});
+  for(const id of ["pa","pb","rk","gp"])$(id).addEventListener("change",draw);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change",draw);
+  fillSelects();draw();
+}
+init();
+</script>
+</body>
+</html>
